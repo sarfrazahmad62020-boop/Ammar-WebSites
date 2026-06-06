@@ -389,6 +389,78 @@
         let mouseX = 0, mouseY = 0;
         let mouseDown = false;
         let keys = {};
+
+        // ===== Shared Utilities =====
+
+        function distanceBetween(a, b) {
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function updateTrail(trail, x, y, maxLength) {
+            trail.unshift({ x, y });
+            if (trail.length > maxLength) trail.pop();
+        }
+
+        function drawTrail(trail, colorFn, sizeFn) {
+            for (let i = 0; i < trail.length; i++) {
+                const t = trail[i];
+                const ratio = i / trail.length;
+                ctx.fillStyle = colorFn(ratio);
+                ctx.beginPath();
+                ctx.arc(t.x, t.y, sizeFn(ratio), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function clearCanvas() {
+            ctx.fillStyle = 'rgba(5, 5, 15, 0.85)';
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function createStarField(count) {
+            const field = [];
+            for (let i = 0; i < count; i++) {
+                field.push(new Star());
+            }
+            return field;
+        }
+
+        function drawPolygon(sides, size, angleOffset) {
+            ctx.beginPath();
+            for (let i = 0; i < sides; i++) {
+                const a = (i / sides) * Math.PI * 2 + (angleOffset || 0);
+                ctx.lineTo(Math.cos(a) * size, Math.sin(a) * size);
+            }
+            ctx.closePath();
+        }
+
+        function drawFilledPolygon(sides, size, fillColor, strokeColor, angleOffset) {
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 2;
+            drawPolygon(sides, size, angleOffset);
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        function updateAndFilter(entities, dt, deadCheck) {
+            entities.forEach(e => e.update(dt));
+            return entities.filter(e => !deadCheck(e));
+        }
+
+        function checkCircleCollisions(entities, target, targetRadius, onHit) {
+            for (let i = entities.length - 1; i >= 0; i--) {
+                const entity = entities[i];
+                if (!entity) continue;
+                const dist = distanceBetween(entity, target);
+                if (dist < entity.size + targetRadius) {
+                    const remove = onHit(entity, i);
+                    if (remove) entities.splice(i, 1);
+                }
+            }
+        }
         
         // Game state
         let player, bullets, enemies, particles, powerups, stars, explosions;
@@ -500,9 +572,7 @@
                 this.x = Math.max(20, Math.min(width - 20, this.x));
                 this.y = Math.max(20, Math.min(height - 20, this.y));
                 
-                // Trail
-                this.trail.unshift({ x: this.x, y: this.y + 25 });
-                if (this.trail.length > 15) this.trail.pop();
+                updateTrail(this.trail, this.x, this.y + 25, 15);
                 
                 if (this.shootTimer > 0) this.shootTimer -= dt;
                 if (this.invulnerable > 0) this.invulnerable -= dt;
@@ -516,16 +586,11 @@
             draw() {
                 if (this.invulnerable > 0 && Math.floor(Date.now() / 50) % 2 === 0) return;
                 
-                // Engine trail
-                for (let i = 0; i < this.trail.length; i++) {
-                    const t = this.trail[i];
-                    const alpha = (1 - i / this.trail.length) * 0.4;
-                    const size = (1 - i / this.trail.length) * 8;
-                    ctx.fillStyle = `rgba(0, 200, 255, ${alpha})`;
-                    ctx.beginPath();
-                    ctx.arc(t.x, t.y, size, 0, Math.PI * 2);
-                    ctx.fill();
-                }
+                drawTrail(
+                    this.trail,
+                    ratio => `rgba(0, 200, 255, ${(1 - ratio) * 0.4})`,
+                    ratio => (1 - ratio) * 8
+                );
                 
                 // Ship body
                 ctx.save();
@@ -619,9 +684,7 @@
             }
             
             update(dt) {
-                this.trail.unshift({ x: this.x, y: this.y });
-                if (this.trail.length > 6) this.trail.pop();
-                
+                updateTrail(this.trail, this.x, this.y, 6);
                 this.x += this.vx;
                 this.y += this.vy;
                 this.life -= dt;
@@ -630,14 +693,12 @@
             draw() {
                 const color = this.isSpecial ? '#ff00ff' : '#00ffff';
                 
-                for (let i = 0; i < this.trail.length; i++) {
-                    const t = this.trail[i];
-                    const alpha = (1 - i / this.trail.length) * 0.3;
-                    ctx.fillStyle = this.isSpecial ? `rgba(255, 0, 255, ${alpha})` : `rgba(0, 255, 255, ${alpha})`;
-                    ctx.beginPath();
-                    ctx.arc(t.x, t.y, this.size * (1 - i / this.trail.length), 0, Math.PI * 2);
-                    ctx.fill();
-                }
+                const trailBase = this.isSpecial ? '255, 0, 255' : '0, 255, 255';
+                drawTrail(
+                    this.trail,
+                    ratio => `rgba(${trailBase}, ${(1 - ratio) * 0.3})`,
+                    ratio => this.size * (1 - ratio)
+                );
                 
                 ctx.fillStyle = color;
                 ctx.shadowBlur = 15;
@@ -755,50 +816,17 @@
                         ctx.stroke();
                         break;
                     case 'fast':
-                        ctx.fillStyle = '#1a0f00';
-                        ctx.strokeStyle = this.color;
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        for (let i = 0; i < 3; i++) {
-                            const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
-                            ctx.lineTo(Math.cos(a) * this.size, Math.sin(a) * this.size);
-                        }
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
+                        drawFilledPolygon(3, this.size, '#1a0f00', this.color, -Math.PI / 2);
                         break;
                     case 'tank':
-                        ctx.fillStyle = '#1a001a';
+                        drawFilledPolygon(6, this.size, '#1a001a', this.color, 0);
                         ctx.strokeStyle = this.color;
                         ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        for (let i = 0; i < 6; i++) {
-                            const a = (i / 6) * Math.PI * 2;
-                            ctx.lineTo(Math.cos(a) * this.size, Math.sin(a) * this.size);
-                        }
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
-                        ctx.beginPath();
-                        for (let i = 0; i < 6; i++) {
-                            const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-                            ctx.lineTo(Math.cos(a) * this.size * 0.5, Math.sin(a) * this.size * 0.5);
-                        }
-                        ctx.closePath();
+                        drawPolygon(6, this.size * 0.5, Math.PI / 6);
                         ctx.stroke();
                         break;
                     case 'zigzag':
-                        ctx.fillStyle = '#001a0f';
-                        ctx.strokeStyle = this.color;
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        for (let i = 0; i < 4; i++) {
-                            const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-                            ctx.lineTo(Math.cos(a) * this.size, Math.sin(a) * this.size);
-                        }
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
+                        drawFilledPolygon(4, this.size, '#001a0f', this.color, Math.PI / 4);
                         break;
                 }
                 
@@ -934,9 +962,7 @@
             powerups = [];
             stars = [];
             
-            for (let i = 0; i < 100; i++) {
-                stars.push(new Star());
-            }
+            stars = createStarField(100);
             
             score = 0;
             wave = 1;
@@ -1100,8 +1126,7 @@
             player.update(dt);
             
             // Bullets
-            bullets.forEach(b => b.update(dt));
-            bullets = bullets.filter(b => !b.isOffscreen());
+            bullets = updateAndFilter(bullets, dt, b => b.isOffscreen());
             
             // Enemies
             enemySpawnTimer -= dt;
@@ -1111,8 +1136,7 @@
                 enemySpawnTimer = spawnDelay;
             }
             
-            enemies.forEach(e => e.update(dt));
-            enemies = enemies.filter(e => !e.isOffscreen());
+            enemies = updateAndFilter(enemies, dt, e => e.isOffscreen());
             
             // Wave progression
             if (waveEnemyCount >= 10 + wave * 5) {
@@ -1124,8 +1148,7 @@
             }
             
             // Powerups
-            powerups.forEach(p => p.update(dt));
-            powerups = powerups.filter(p => !p.isOffscreen());
+            powerups = updateAndFilter(powerups, dt, p => p.isOffscreen());
             
             // Special cooldown
             if (specialCooldown > 0) {
@@ -1136,98 +1159,67 @@
             }
             
             // Particles
-            particles.forEach(p => p.update(dt));
-            particles = particles.filter(p => !p.isDead());
+            particles = updateAndFilter(particles, dt, p => p.isDead());
             
             // Collision: bullets vs enemies
             for (let b = bullets.length - 1; b >= 0; b--) {
-                for (let e = enemies.length - 1; e >= 0; e--) {
-                    const bullet = bullets[b];
-                    const enemy = enemies[e];
-                    if (!bullet || !enemy) continue;
-                    
-                    const dx = bullet.x - enemy.x;
-                    const dy = bullet.y - enemy.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    
-                    if (dist < enemy.size + bullet.size) {
-                        enemy.hp -= bullet.damage;
-                        bullets.splice(b, 1);
-                        
-                        createExplosion(bullet.x, bullet.y, enemy.color, 5);
-                        
-                        if (enemy.hp <= 0) {
-                            createExplosion(enemy.x, enemy.y, enemy.color, 25);
-                            score += enemy.score;
-                            stats.enemiesKilled++;
-                            
-                            if (Math.random() < 0.12) {
-                                spawnPowerUp(enemy.x, enemy.y);
-                            }
-                            
-                            enemies.splice(e, 1);
-                            updateHUD();
-                        }
-                        break;
+                const bullet = bullets[b];
+                if (!bullet) continue;
+                checkCircleCollisions(enemies, bullet, bullet.size, (enemy, e) => {
+                    enemy.hp -= bullet.damage;
+                    bullets.splice(b, 1);
+                    createExplosion(bullet.x, bullet.y, enemy.color, 5);
+
+                    if (enemy.hp <= 0) {
+                        createExplosion(enemy.x, enemy.y, enemy.color, 25);
+                        score += enemy.score;
+                        stats.enemiesKilled++;
+                        if (Math.random() < 0.12) spawnPowerUp(enemy.x, enemy.y);
+                        updateHUD();
+                        return true;
                     }
-                }
+                    return false;
+                });
             }
             
             // Collision: enemies vs player
-            for (let e = enemies.length - 1; e >= 0; e--) {
-                const enemy = enemies[e];
-                const dx = enemy.x - player.x;
-                const dy = enemy.y - player.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                
-                if (dist < enemy.size + 20) {
-                    player.takeDamage(25);
-                    createExplosion(enemy.x, enemy.y, enemy.color, 20);
-                    enemies.splice(e, 1);
-                    updateHUD();
-                }
-            }
+            checkCircleCollisions(enemies, player, 20, (enemy) => {
+                player.takeDamage(25);
+                createExplosion(enemy.x, enemy.y, enemy.color, 20);
+                updateHUD();
+                return true;
+            });
             
             // Collision: powerups vs player
-            for (let p = powerups.length - 1; p >= 0; p--) {
-                const pu = powerups[p];
-                const dx = pu.x - player.x;
-                const dy = pu.y - player.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                
-                if (dist < pu.size + 25) {
-                    switch (pu.type) {
-                        case 'health':
-                            health = Math.min(100, health + 30);
-                            break;
-                        case 'rapid':
-                            player.rapidFire = true;
-                            setTimeout(() => { if (player) player.rapidFire = false; }, 5000);
-                            break;
-                        case 'spread':
-                            player.spreadShot = true;
-                            setTimeout(() => { if (player) player.spreadShot = false; }, 6000);
-                            break;
-                        case 'shield':
-                            player.invulnerable = 5;
-                            break;
-                        case 'bomb':
-                            specialReady = true;
-                            specialCooldown = 0;
-                            break;
-                    }
-                    
-                    createExplosion(pu.x, pu.y, pu.color, 15);
-                    powerups.splice(p, 1);
-                    updateHUD();
+            checkCircleCollisions(powerups, player, 25, (pu) => {
+                switch (pu.type) {
+                    case 'health':
+                        health = Math.min(100, health + 30);
+                        break;
+                    case 'rapid':
+                        player.rapidFire = true;
+                        setTimeout(() => { if (player) player.rapidFire = false; }, 5000);
+                        break;
+                    case 'spread':
+                        player.spreadShot = true;
+                        setTimeout(() => { if (player) player.spreadShot = false; }, 6000);
+                        break;
+                    case 'shield':
+                        player.invulnerable = 5;
+                        break;
+                    case 'bomb':
+                        specialReady = true;
+                        specialCooldown = 0;
+                        break;
                 }
-            }
+                createExplosion(pu.x, pu.y, pu.color, 15);
+                updateHUD();
+                return true;
+            });
         }
         
         function render() {
-            // Clear with trail effect
-            ctx.fillStyle = 'rgba(5, 5, 15, 0.85)';
-            ctx.fillRect(0, 0, width, height);
+            clearCanvas();
             
             // Stars
             stars.forEach(star => star.draw());
@@ -1276,16 +1268,12 @@
         });
         
         // Initial render of stars for menu background
-        stars = [];
-        for (let i = 0; i < 100; i++) {
-            stars.push(new Star());
-        }
+        stars = createStarField(100);
         
         function menuLoop() {
             if (gameRunning) return;
             
-            ctx.fillStyle = 'rgba(5, 5, 15, 0.85)';
-            ctx.fillRect(0, 0, width, height);
+            clearCanvas();
             stars.forEach(star => {
                 star.update();
                 star.draw();
