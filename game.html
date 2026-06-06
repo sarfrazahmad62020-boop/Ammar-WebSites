@@ -380,7 +380,13 @@
 
     <script>
         const canvas = document.getElementById('gameCanvas');
+        if (!canvas) {
+            throw new Error('Fatal: #gameCanvas element not found');
+        }
         const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            throw new Error('Fatal: failed to acquire 2D rendering context');
+        }
         
         let width, height;
         let gameRunning = false;
@@ -396,6 +402,15 @@
         let enemySpawnTimer, waveTimer, waveEnemyCount;
         let specialCooldown, specialReady;
         let stats;
+        let activePowerUpTimers = [];
+        
+        function getElement(id) {
+            const el = document.getElementById(id);
+            if (!el) {
+                console.error('Missing DOM element: #' + id);
+            }
+            return el;
+        }
         
         function resize() {
             width = canvas.width = window.innerWidth;
@@ -416,15 +431,19 @@
         
         canvas.addEventListener('touchmove', (e) => {
             e.preventDefault();
-            mouseX = e.touches[0].clientX;
-            mouseY = e.touches[0].clientY;
+            if (e.touches.length > 0) {
+                mouseX = e.touches[0].clientX;
+                mouseY = e.touches[0].clientY;
+            }
         }, { passive: false });
         
         canvas.addEventListener('touchstart', (e) => {
             e.preventDefault();
             mouseDown = true;
-            mouseX = e.touches[0].clientX;
-            mouseY = e.touches[0].clientY;
+            if (e.touches.length > 0) {
+                mouseX = e.touches[0].clientX;
+                mouseY = e.touches[0].clientY;
+            }
         }, { passive: false });
         
         canvas.addEventListener('touchend', () => mouseDown = false);
@@ -589,8 +608,11 @@
                 updateHUD();
                 
                 // Screen flash
-                document.getElementById('damage-flash').classList.add('active');
-                setTimeout(() => document.getElementById('damage-flash').classList.remove('active'), 200);
+                const flash = getElement('damage-flash');
+                if (flash) {
+                    flash.classList.add('active');
+                    setTimeout(() => flash.classList.remove('active'), 200);
+                }
                 
                 if (health <= 0) {
                     lives--;
@@ -694,6 +716,15 @@
                         this.score = 200;
                         this.color = '#00ff88';
                         break;
+                    default:
+                        console.warn('Enemy: unknown type "' + type + '", using basic defaults');
+                        this.hp = 1;
+                        this.maxHp = 1;
+                        this.speed = 2;
+                        this.size = 18;
+                        this.score = 100;
+                        this.color = '#ff4444';
+                        break;
                 }
             }
             
@@ -715,6 +746,9 @@
                     case 'zigzag':
                         this.y += this.speed;
                         this.x += Math.sin(this.time * 3) * 4;
+                        break;
+                    default:
+                        this.y += this.speed;
                         break;
                 }
                 
@@ -877,6 +911,11 @@
                         this.color = '#ff00ff';
                         this.icon = 'B';
                         break;
+                    default:
+                        console.warn('PowerUp: unknown type "' + type + '", using health defaults');
+                        this.color = '#ff4444';
+                        this.icon = '?';
+                        break;
                 }
             }
             
@@ -927,6 +966,9 @@
         
         // Game functions
         function initGame() {
+            activePowerUpTimers.forEach(id => clearTimeout(id));
+            activePowerUpTimers = [];
+            
             player = new Player();
             bullets = [];
             enemies = [];
@@ -1034,7 +1076,8 @@
         }
         
         function announceWave() {
-            const el = document.getElementById('wave-announce');
+            const el = getElement('wave-announce');
+            if (!el) return;
             el.textContent = `WAVE ${wave}`;
             el.className = 'wave-announce show';
             setTimeout(() => {
@@ -1043,32 +1086,49 @@
         }
         
         function updateHUD() {
-            document.getElementById('score-display').textContent = score.toLocaleString();
-            document.getElementById('wave-display').textContent = wave;
-            document.getElementById('health-fill').style.width = health + '%';
-            document.getElementById('lives-display').textContent = '♥'.repeat(Math.max(0, lives));
+            const scoreEl = getElement('score-display');
+            const waveEl = getElement('wave-display');
+            const healthEl = getElement('health-fill');
+            const livesEl = getElement('lives-display');
+            if (scoreEl) scoreEl.textContent = score.toLocaleString();
+            if (waveEl) waveEl.textContent = wave;
+            if (healthEl) healthEl.style.width = health + '%';
+            if (livesEl) livesEl.textContent = '♥'.repeat(Math.max(0, lives));
         }
         
         function gameOver() {
             gameRunning = false;
-            cancelAnimationFrame(animFrame);
+            if (animFrame) cancelAnimationFrame(animFrame);
             
-            document.getElementById('hud').style.display = 'none';
-            document.getElementById('game-over-screen').style.display = 'flex';
-            document.getElementById('final-score').textContent = score.toLocaleString();
-            document.getElementById('stat-enemies').textContent = stats.enemiesKilled;
-            document.getElementById('stat-wave').textContent = wave;
-            document.getElementById('stat-shots').textContent = stats.shotsFired;
+            activePowerUpTimers.forEach(id => clearTimeout(id));
+            activePowerUpTimers = [];
+            
+            const hud = getElement('hud');
+            const overScreen = getElement('game-over-screen');
+            const finalScore = getElement('final-score');
+            const statEnemies = getElement('stat-enemies');
+            const statWave = getElement('stat-wave');
+            const statShots = getElement('stat-shots');
+            if (hud) hud.style.display = 'none';
+            if (overScreen) overScreen.style.display = 'flex';
+            if (finalScore) finalScore.textContent = score.toLocaleString();
+            if (statEnemies) statEnemies.textContent = stats.enemiesKilled;
+            if (statWave) statWave.textContent = wave;
+            if (statShots) statShots.textContent = stats.shotsFired;
         }
         
         function startGame() {
-            document.getElementById('start-screen').style.display = 'none';
-            document.getElementById('game-over-screen').style.display = 'none';
-            document.getElementById('hud').style.display = 'flex';
+            const startScreen = getElement('start-screen');
+            const overScreen = getElement('game-over-screen');
+            const hud = getElement('hud');
+            if (startScreen) startScreen.style.display = 'none';
+            if (overScreen) overScreen.style.display = 'none';
+            if (hud) hud.style.display = 'flex';
             
             initGame();
             gameRunning = true;
             gamePaused = false;
+            lastTime = 0;
             mouseX = width / 2;
             mouseY = height - 120;
             
@@ -1081,14 +1141,20 @@
         function gameLoop(timestamp = 0) {
             if (!gameRunning) return;
             
+            if (lastTime === 0) lastTime = timestamp;
             const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
             lastTime = timestamp;
             
-            if (!gamePaused) {
-                update(dt);
+            try {
+                if (!gamePaused) {
+                    update(dt);
+                }
+                render();
+            } catch (err) {
+                console.error('Game loop error:', err);
+                gameRunning = false;
+                return;
             }
-            
-            render();
             animFrame = requestAnimationFrame(gameLoop);
         }
         
@@ -1200,14 +1266,20 @@
                         case 'health':
                             health = Math.min(100, health + 30);
                             break;
-                        case 'rapid':
+                        case 'rapid': {
                             player.rapidFire = true;
-                            setTimeout(() => { if (player) player.rapidFire = false; }, 5000);
+                            const rapidTarget = player;
+                            const rapidTimer = setTimeout(() => { rapidTarget.rapidFire = false; }, 5000);
+                            activePowerUpTimers.push(rapidTimer);
                             break;
-                        case 'spread':
+                        }
+                        case 'spread': {
                             player.spreadShot = true;
-                            setTimeout(() => { if (player) player.spreadShot = false; }, 6000);
+                            const spreadTarget = player;
+                            const spreadTimer = setTimeout(() => { spreadTarget.spreadShot = false; }, 6000);
+                            activePowerUpTimers.push(spreadTimer);
                             break;
+                        }
                         case 'shield':
                             player.invulnerable = 5;
                             break;
@@ -1268,11 +1340,16 @@
         }
         
         // Button handlers
-        document.getElementById('start-btn').addEventListener('click', startGame);
-        document.getElementById('restart-btn').addEventListener('click', startGame);
-        document.getElementById('menu-btn').addEventListener('click', () => {
-            document.getElementById('game-over-screen').style.display = 'none';
-            document.getElementById('start-screen').style.display = 'flex';
+        const startBtn = getElement('start-btn');
+        const restartBtn = getElement('restart-btn');
+        const menuBtn = getElement('menu-btn');
+        if (startBtn) startBtn.addEventListener('click', startGame);
+        if (restartBtn) restartBtn.addEventListener('click', startGame);
+        if (menuBtn) menuBtn.addEventListener('click', () => {
+            const overScreen = getElement('game-over-screen');
+            const startScreen = getElement('start-screen');
+            if (overScreen) overScreen.style.display = 'none';
+            if (startScreen) startScreen.style.display = 'flex';
         });
         
         // Initial render of stars for menu background
@@ -1295,6 +1372,10 @@
         }
         
         menuLoop();
+        
+        window.addEventListener('error', (event) => {
+            console.error('Unhandled error:', event.error || event.message);
+        });
     </script>
 </body>
 </html>
