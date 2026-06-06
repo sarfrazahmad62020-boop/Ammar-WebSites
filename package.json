@@ -1,0 +1,12 @@
+{
+  "name": "ammar-websites",
+  "version": "1.0.0",
+  "description": "Neon Galaxy - Space Shooter game",
+  "scripts": {
+    "test": "jest --verbose",
+    "test:coverage": "jest --coverage --verbose"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}
